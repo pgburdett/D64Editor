@@ -184,6 +184,7 @@ public static class ScriptEngine
             case "cbmsurface": CbmSurface(c, a, r); break;
             case "cbmpreserve": CbmPreserveCmd(c, a, r); break;
             case "cbmgaps": CbmGaps(c, a, r); break;
+            case "vmaxscan": VmaxScanCmd(c, a, r); break;
             case "cbmu1": CbmDirectRead(c, a, r); break;
             case "cbmfastseek": CbmFastSeek(c, a, r); break;
 
@@ -245,6 +246,7 @@ public static class ScriptEngine
         sb.AppendLine("    options: --mode 1541|1571|keep --report FILE --g64 FILE --retries N --no-halftracks");
         sb.AppendLine("             --skip-surface --data-checks --adapter NAME --fast");
         sb.AppendLine("  cbmgaps <img.g64> [--from N] [--to N]  Offline GCR gap/sync analysis");
+        sb.AppendLine("  vmaxscan <img.g64> [--from N] [--to N] [--extract DIR]  Decode V-MAX 3/4 sectors");
         sb.AppendLine("  cbmu1 <dev> <track> <sector> [channel]  Raw U1 read; prints drive status");
         sb.AppendLine("  cbmfastseek <dev> on|off|status       Toggle ROM fast-step threshold (MINSTP $0064)");
         sb.AppendLine("  echo <text...>               Print text");
@@ -1062,5 +1064,20 @@ public static class ScriptEngine
             else throw new ScriptException($"Unknown option '{a[i]}'");
         }
         Log(c, GapScan.Analyze(path, from, to).Text, r);
+    }
+
+    private static void VmaxScanCmd(Context c, string[] a, ScriptResult r)
+    {
+        if (a.Length < 1) throw new ScriptException("Usage: vmaxscan <img.g64> [--from N] [--to N] [--extract DIR]");
+        var path = Full(c, Need(a));
+        var from = 1; var to = 42; string? extract = null;
+        for (var i = 1; i < a.Length; i++)
+        {
+            if (a[i] == "--from" && i + 1 < a.Length) from = int.Parse(a[++i]);
+            else if (a[i] == "--to" && i + 1 < a.Length) to = int.Parse(a[++i]);
+            else if (a[i] == "--extract" && i + 1 < a.Length) extract = Full(c, a[++i]);
+            else throw new ScriptException($"Unknown option '{a[i]}'");
+        }
+        Log(c, VmaxScan.Analyze(path, from, to, extract).Text, r);
     }
 }

@@ -91,6 +91,12 @@ internal static class Cli
             case "--to-gcr":
                 return ToGcr(args);
 
+            case "--vmaxscan":
+                return VmaxScanCli(args);
+
+            case "--rawtrack":
+                return RawTrack(args);
+
             case "--test-stitch":
             {
                 if (args.Length < 3 || !int.TryParse(args[2], out var track))
@@ -939,6 +945,51 @@ internal static class Cli
             Console.WriteLine($"Encoded D64 -> {ext.TrimStart('.').ToUpperInvariant()}: {output} ({bytes.Length} bytes).");
         }
         catch (Exception ex) { Console.Error.WriteLine($"GCR encode failed: {ex.Message}"); }
+        return true;
+    }
+
+    private static bool VmaxScanCli(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: D64Editor --vmaxscan <image.g64> [--from N] [--to N] [--extract DIR]");
+            Console.Error.WriteLine("  Finds V-MAX 3/4 $49/$EE sector headers and VGR-decodes their payloads.");
+            return true;
+        }
+        var path = args[1];
+        if (!File.Exists(path)) { Console.Error.WriteLine($"Image not found: {path}"); return true; }
+        var from = 1; var to = 42; string? extract = null;
+        for (var i = 2; i < args.Length; i++)
+        {
+            if (args[i] == "--from" && i + 1 < args.Length) from = int.Parse(args[++i]);
+            else if (args[i] == "--to" && i + 1 < args.Length) to = int.Parse(args[++i]);
+            else if (args[i] == "--extract" && i + 1 < args.Length) extract = args[++i];
+            else { Console.Error.WriteLine($"Unknown option '{args[i]}'"); return true; }
+        }
+        try
+        {
+            Console.Write(VmaxScan.Analyze(path, from, to, extract).Text);
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"V-MAX scan failed: {ex.Message}"); }
+        return true;
+    }
+
+    private static bool RawTrack(string[] args)
+    {
+        if (args.Length < 4)
+        {
+            Console.Error.WriteLine("Usage: D64Editor --rawtrack <image.g64> <track> <outfile>");
+            return true;
+        }
+        try
+        {
+            var img = G64Image.TryLoad(args[1]) ?? throw new InvalidDataException("Not a valid G64 image.");
+            var track = int.Parse(args[2]);
+            var raw = img.GetWholeTrackData(track) ?? throw new InvalidDataException("Track not present.");
+            File.WriteAllBytes(args[3], raw);
+            Console.WriteLine($"Wrote track {track}: {raw.Length} bytes to {args[3]}");
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"Raw track failed: {ex.Message}"); }
         return true;
     }
 
@@ -1816,6 +1867,8 @@ internal static class Cli
         Console.WriteLine("  --geos-info <d64> <file>  Show GEOS/REL metadata and best-effort VLIR info (D64)");
         Console.WriteLine("  --run-script <file> [workdir]  Run a headless automation script (Core ScriptEngine)");
         Console.WriteLine("  --to-gcr <d64> <out.g64|out.nib>  Encode a D64 into a G64/NIB image (native GCR write-back)");
+        Console.WriteLine("  --vmaxscan <image.g64> [--from N] [--to N] [--extract DIR]  Decode V-MAX 3/4 sectors");
+        Console.WriteLine("  --rawtrack <image.g64> <track> <outfile>  Dump one raw G64 track");
         Console.WriteLine("  --test-stitch <image.g64> <track>  Validate the raw-GCR stitcher against a known track");
         Console.WriteLine("  --raw2g64 <out.g64> <track:file> ...  Wrap captured raw track files into a G64 container");
         Console.WriteLine("  --gcrread <dev> <track> <outfile> [--nosync] [--whole]  Raw GCR chunk reader");
