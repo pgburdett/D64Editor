@@ -490,3 +490,6 @@ D64Editor.sln.DotSettings.user
 
 # VICE emulator settings (auto-generated, not part of this repo)
 settings
+
+# Local state for the research web UI
+research/printdirs/.webui-data/
