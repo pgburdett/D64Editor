@@ -1,3 +1,4 @@
+using System.Text;
 using D64Editor.Core;
 
 namespace D64Editor.App;
@@ -81,6 +82,9 @@ internal static class Cli
 
             case "--print-dir":
                 return PrintDir(args);
+
+            case "--print-dirs" or "--print-directories":
+                return PrintDirectoriesRecursive(args);
 
             case "--geos-info":
                 return GeosInfo(args);
@@ -817,6 +821,206 @@ internal static class Cli
         catch (Exception ex) { Console.Error.WriteLine($"Could not print directory: {ex.Message}"); }
         return true;
     }
+
+    private static bool PrintDirectoriesRecursive(string[] args)
+    {
+        if (args.Length != 3)
+        {
+            Console.Error.WriteLine("Usage: D64Editor --print-dirs <source-dir> <output-file>");
+            return true;
+        }
+
+        var source = Path.GetFullPath(args[1]);
+        var output = Path.GetFullPath(args[2]);
+        if (!Directory.Exists(source))
+        {
+            Console.Error.WriteLine($"Source directory not found: {source}");
+            return true;
+        }
+
+        // Same image set as DiskBatch.PrintDirectories(), but case-insensitive because the
+        // shipped EnumerateFiles patterns are case-sensitive on Linux and miss *.D64 etc.
+        var supported = new HashSet<string>(
+            new[] { ".d64", ".d71", ".d81", ".d80", ".d82", ".dnp", ".g64", ".nib" },
+            StringComparer.OrdinalIgnoreCase);
+
+        var directories = Directory
+            .EnumerateDirectories(source, "*", SearchOption.AllDirectories)
+            .Prepend(source)
+            .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var sb = new StringBuilder();
+        int images = 0;
+        int parsed = 0;
+        int skipped = 0;
+
+        try
+        {
+            foreach (var dir in directories)
+            {
+                var paths = Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly)
+                    .Where(p => supported.Contains(Path.GetExtension(p)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var path in paths)
+                {
+                    images++;
+                    var listing = LoadRecursiveListing(path);
+                    if (listing is null)
+                    {
+                        skipped++;
+                        Console.Error.WriteLine($"skipped (unreadable/unsupported): {path}");
+                        continue;
+                    }
+
+                    var relPath = Path.GetRelativePath(dir, path);
+                    sb.Append(FormatDirectoryBlockWithDetails(dir, relPath,
+                        listing.Value.Result, listing.Value.Details));
+                    sb.AppendLine();
+                    parsed++;
+                }
+            }
+
+            var parent = Path.GetDirectoryName(output);
+            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            File.WriteAllText(output, sb.ToString());
+
+            Console.WriteLine($"directories: {directories.Count} scanned");
+            Console.WriteLine($"images: {images} supported, {parsed} listed, {skipped} skipped");
+            Console.WriteLine($"output: {output}");
+            Console.WriteLine($"bytes: {new FileInfo(output).Length}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Recursive directory listing failed: {ex.Message}");
+        }
+        return true;
+    }
+
+    private static Listing? LoadRecursiveListing(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        try
+        {
+            switch (ext)
+            {
+                case ".d64":
+                {
+                    var d64 = D64Image.Load(path);
+                    return new Listing(ToResult(d64.DiskName, d64.DiskId, d64.BlocksFree,
+                            d64.Entries.Select(CatFromD64Entry).ToList()),
+                        d64.Entries.Select(e => new EntryDetail(
+                            StartTs(e.StartTrack, e.StartSector),
+                            SafeAddress(() => d64.GetAddressRange(e)))).ToList());
+                }
+                case ".d71":
+                case ".d81":
+                case ".d80":
+                case ".d82":
+                case ".dnp":
+                {
+                    var info = CbmCatalog.Open(path);
+                    if (info is null) return null;
+                    return new Listing(ToResult(info.DiskName, info.DiskId, info.BlocksFree,
+                            info.Entries.Select(CatFromCbmEntry).ToList()),
+                        info.Entries.Select(e => new EntryDetail(
+                            StartTs(e.StartTrack, e.StartSector),
+                            SafeAddress(() => ExclusiveRange(info.Export(e))))).ToList());
+                }
+                case ".g64":
+                case ".nib":
+                {
+                    byte[]? decoded = ext == ".g64"
+                        ? G64Image.TryLoad(path)?.ToD64Bytes().Image
+                        : NibImage.TryLoad(path)?.ToD64Bytes().Image;
+                    if (decoded is null || !DiskFormats.IsD64Size(decoded.Length)) return null;
+
+                    var tmp = Path.Combine(Path.GetTempPath(), "direditor_dir_" + Guid.NewGuid().ToString("N") + ".d64");
+                    try
+                    {
+                        File.WriteAllBytes(tmp, decoded);
+                        var d64 = D64Image.Load(tmp);
+                        return new Listing(ToResult(d64.DiskName, d64.DiskId, d64.BlocksFree,
+                                d64.Entries.Select(CatFromD64Entry).ToList()),
+                            d64.Entries.Select(e => new EntryDetail(
+                                StartTs(e.StartTrack, e.StartSector),
+                                SafeAddress(() => d64.GetAddressRange(e)))).ToList());
+                    }
+                    finally
+                    {
+                        try { File.Delete(tmp); } catch { }
+                    }
+                }
+                default:
+                    return null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static CatEntry CatFromD64Entry(D64FileEntry e) => new(e.FileName, e.SizeInBlocks, e.RawFileType,
+        e.IsScratched, e.IsClosed, e.IsLocked);
+
+    private static CatEntry CatFromCbmEntry(CbmDirEntry e) => new(e.FileName, e.SizeInBlocks, e.RawFileType,
+        e.IsScratched, e.IsClosed, e.IsLocked);
+
+    private static string StartTs(int track, int sector) => $"T{track:D2}/S{sector:D2}";
+
+    private static ImageDirectory.Result ToResult(string diskName, string diskId, int blocksFree,
+        List<CatEntry> entries) => new(diskName, diskId, blocksFree, entries);
+
+    private static (ushort Start, ushort End) ExclusiveRange(byte[] bytes)
+    {
+        if (bytes.Length < 2) return (0, 0);
+        var start = (ushort)(bytes[0] | (bytes[1] << 8));
+        var end = (ushort)(start + Math.Max(0, bytes.Length - 2));
+        return (start, end);
+    }
+
+    private static string SafeAddress(Func<(ushort Start, ushort End)> read)
+    {
+        try
+        {
+            var (start, end) = read();
+            if (start == 0 && end == 0) return "n/a";
+            return $"${start:X4}-${end:X4}  {start:D5}-{end:D5}";
+        }
+        catch
+        {
+            return "n/a";
+        }
+    }
+
+    private static string FormatDirectoryBlockWithDetails(string dir, string relPath,
+        ImageDirectory.Result result, IReadOnlyList<EntryDetail> details)
+    {
+        // Reuse the Core wrapper/header/footer formatting, inserting the extended entry lines
+        // just before "N BLOCKS FREE.".
+        var block = DirectoryFormatter.FormatFileBlock(dir, relPath, result.DiskName, result.DiskId,
+            result.BlocksFree, Array.Empty<CatEntry>());
+        var lines = block.Replace("\r\n", "\n").TrimEnd('\n').Split('\n').ToList();
+        var insertAt = Math.Max(0, lines.Count - 1);
+
+        for (var i = 0; i < result.Entries.Count; i++)
+        {
+            var detail = i < details.Count ? details[i] : new EntryDetail("n/a", "n/a");
+            lines.Insert(insertAt + i, DirectoryFormatter.EntryLine(result.Entries[i])
+                + "  " + detail.StartTs.PadRight(7)
+                + "  " + detail.Addresses.PadLeft(24));
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    private readonly record struct EntryDetail(string StartTs, string Addresses);
+
+    private readonly record struct Listing(ImageDirectory.Result Result, List<EntryDetail> Details);
 
     private static bool GeosInfo(string[] args)
     {
@@ -1969,6 +2173,7 @@ internal static class Cli
         Console.WriteLine("  --arj-extract <archive.arj> <dir>  Extract ARJ (alias --arj-decompress)");
         Console.WriteLine("  --arj-create <srcdir> <out.arj> [files]  Create ARJ (alias --arj-compress)");
         Console.WriteLine("  --print-dir <image>      Print directory listing (text, D64)");
+        Console.WriteLine("  --print-dirs <dir> <out.txt>  Recursively print detailed directory listings for all images");
         Console.WriteLine("  --geos-info <d64> <file>  Show GEOS/REL metadata and best-effort VLIR info (D64)");
         Console.WriteLine("  --run-script <file> [workdir]  Run a headless automation script (Core ScriptEngine)");
         Console.WriteLine("  --to-gcr <d64> <out.g64|out.nib>  Encode a D64 into a G64/NIB image (native GCR write-back)");
