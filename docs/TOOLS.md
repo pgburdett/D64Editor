@@ -89,7 +89,20 @@ are explicit opt-in cross-checks.
 | `--writeraw <dev> <track> <hexpattern> <count>` | **DESTRUCTIVE.** Serial raw GCR track writer via VIA2 write mode. Blank disk only. Track >35 uses the short non-homing `Stepper.s` from track 35. |
 | `--gcrread <dev> <track> <outfile> [--nosync] [--whole]` | Raw GCR chunk reader. `--whole` overlap/prefix-match stitching is synthetically validated but is **not** a valid single-revolution capture. |
 | `--test-stitch <image.g64> <track>` | Validate the raw-GCR stitcher against a known G64 track. |
+| `--rawtrack <image.g64\|image.nib> <track> <outfile>` | Dump one raw G64/NIB track for bit-level analysis. |
+| `--apple-scan <image.g64\|image.nib> [--track N] [--all] [--context] [--extract DIR]` | Scan raw GCR rotations for Apple II 16-sector address/data fields, report checksum evidence, and optionally extract sectors whose address and data checksums are both good. |
 | `--raw2g64 <out.g64> <track:file> ...` | Wrap captured raw track files in a G64 container. |
+
+`--apple-scan` is intentionally conservative: Apple II bytes are self-clocked while a
+Commodore drive samples on its own byte clock, so the scanner tests all eight bit rotations
+and requires both the 4-and-4 address checksum and the 6-and-2 data checksum before calling a
+sector usable. A ZoomFloppy/NIB capture of an unknown disk from a physical 1571 produced 20
+`D5 AA 96` address and 20 `D5 AA AD` data prologue pairs per track at rotation 6, but zero
+sane Apple address fields and 212 checksum-good data fields that could not be mapped to
+track/sector. No ProDOS, Apple DOS, or CP/M boot signature appeared in the decoded payloads.
+The tool can therefore recognize Apple-like field patterns but cannot produce a readable
+Apple CP/M filesystem from that capture; a native Apple II image or a real Apple flux read is
+required.
 
 ---
 

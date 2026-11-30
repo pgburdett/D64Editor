@@ -97,6 +97,9 @@ internal static class Cli
             case "--rawtrack":
                 return RawTrack(args);
 
+            case "--apple-scan":
+                return AppleScan(args);
+
             case "--test-stitch":
             {
                 if (args.Length < 3 || !int.TryParse(args[2], out var track))
@@ -978,18 +981,120 @@ internal static class Cli
     {
         if (args.Length < 4)
         {
-            Console.Error.WriteLine("Usage: D64Editor --rawtrack <image.g64> <track> <outfile>");
+            Console.Error.WriteLine("Usage: D64Editor --rawtrack <image.g64|image.nib> <track> <outfile>");
             return true;
         }
         try
         {
-            var img = G64Image.TryLoad(args[1]) ?? throw new InvalidDataException("Not a valid G64 image.");
             var track = int.Parse(args[2]);
-            var raw = img.GetWholeTrackData(track) ?? throw new InvalidDataException("Track not present.");
+            byte[]? raw;
+            if (G64Image.TryLoad(args[1]) is { } g64)
+            {
+                raw = g64.GetWholeTrackData(track);
+            }
+            else if (NibImage.TryLoad(args[1]) is { } nib)
+            {
+                raw = nib.GetWholeTrackData(track);
+            }
+            else
+            {
+                throw new InvalidDataException("Not a valid G64 or NIB image.");
+            }
+            if (raw is null) throw new InvalidDataException("Track not present.");
             File.WriteAllBytes(args[3], raw);
             Console.WriteLine($"Wrote track {track}: {raw.Length} bytes to {args[3]}");
         }
         catch (Exception ex) { Console.Error.WriteLine($"Raw track failed: {ex.Message}"); }
+        return true;
+    }
+
+    private static bool AppleScan(string[] args)
+    {
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("Usage: D64Editor --apple-scan <image.g64|image.nib> [--track N] [--all] [--context] [--extract DIR]");
+            Console.Error.WriteLine("  Scans raw Commodore GCR captures for Apple II 16-sector 6-and-2 address/data fields.");
+            Console.Error.WriteLine("  Reports checksum evidence; --extract DIR writes decoded 256-byte sectors.");
+            return true;
+        }
+
+        var path = args[1];
+        int? onlyTrack = null;
+        string? extractDir = null;
+        var allAlignments = args.Contains("--all");
+        var showContext = args.Contains("--context");
+        for (var i = 2; i < args.Length; i++)
+        {
+            if (args[i] == "--track" && i + 1 < args.Length && int.TryParse(args[++i], out var t)) onlyTrack = t;
+            else if (args[i] == "--extract" && i + 1 < args.Length) extractDir = args[++i];
+        }
+
+        try
+        {
+            var g64 = G64Image.TryLoad(path);
+            var nib = NibImage.TryLoad(path);
+            if (g64 is null && nib is null) throw new InvalidDataException("Not a valid G64 or NIB image.");
+
+            byte[]? RawTrack(int track) => g64?.GetWholeTrackData(track) ?? nib?.GetWholeTrackData(track);
+            var maxTrack = onlyTrack ?? (nib?.MaxStoredTrack ?? g64?.MaxStoredTrack ?? 0);
+            var tracks = onlyTrack.HasValue ? new[] { onlyTrack.Value } : Enumerable.Range(1, maxTrack).ToArray();
+            var scans = new List<AppleII.TrackScan>();
+
+            foreach (var track in tracks)
+            {
+                var raw = RawTrack(track);
+                if (raw is null) continue;
+                var alignments = AppleII.ScanTrackAll(track, raw);
+                if (allAlignments)
+                    foreach (var alignment in alignments)
+                        Console.WriteLine($"T{track} {alignment.Detail}");
+
+                var scan = alignments.OrderByDescending(a => a.Score).First();
+                scans.Add(scan);
+                Console.WriteLine($"T{track} BEST: {scan.Detail}");
+                foreach (var sample in scan.Addresses.Where(a => a.SixteenSector).Take(4))
+                {
+                    Console.WriteLine($"    @{sample.Offset:X4}: vol=${sample.Volume:X2} tr=${sample.Track:X2} " +
+                                      $"sec=${sample.Sector:X2} chk={(sample.ChecksumOk ? "OK" : "BAD")} " +
+                                      $"post={(sample.PostambleOk ? "OK" : "BAD")}");
+                    if (showContext) Console.WriteLine($"      {sample.Context}");
+                }
+            }
+
+            var totalAddresses = scans.Sum(s => s.GoodAddressCount);
+            var totalSane = scans.Sum(s => s.SaneAddressCount);
+            var totalSectors = scans.Sum(s => s.GoodSectorCount);
+            var totalMapped = scans.Sum(s => s.MappedSectorCount);
+            Console.WriteLine($"TOTAL: {totalAddresses} checksum-good address fields ({totalSane} sane), " +
+                              $"{totalSectors} checksum-good data sectors ({totalMapped} mapped) across {scans.Count} tracks");
+            if (totalMapped == 0)
+                Console.WriteLine("VERDICT: no Apple II sectors decoded with valid address and data checksums.");
+
+            if (extractDir is not null)
+            {
+                Directory.CreateDirectory(extractDir);
+                foreach (var scan in scans)
+                {
+                    var taken = new HashSet<int>();
+                    foreach (var sector in scan.Sectors.Where(s => s.ChecksumOk && s.Track >= 1 && s.Track <= 35 &&
+                                                                   s.Sector >= 0 && s.Sector < AppleII.SectorsPerTrack)
+                                 .OrderByDescending(s => s.PostambleOk))
+                    {
+                        if (!taken.Add(sector.Sector)) continue;
+                        File.WriteAllBytes(Path.Combine(extractDir, $"T{scan.Track:00}-S{sector.Sector:00}.bin"), sector.Data);
+                    }
+                }
+                var physical = AppleII.BuildPhysicalImage(scans);
+                File.WriteAllBytes(Path.Combine(extractDir, "apple-physical.img"), physical);
+                var dos = AppleII.Reorder(physical, prodos: false);
+                var prodos = AppleII.Reorder(physical, prodos: true);
+                File.WriteAllBytes(Path.Combine(extractDir, "apple-dos.img"), dos);
+                File.WriteAllBytes(Path.Combine(extractDir, "apple-prodos.img"), prodos);
+                Console.WriteLine($"Wrote {extractDir}: per-sector files, apple-physical.img, apple-dos.img, apple-prodos.img");
+                Console.WriteLine($"Identification: DOS order = {AppleII.Identify(dos)}, ProDOS order = {AppleII.Identify(prodos)}");
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"Apple scan failed: {ex.Message}"); }
         return true;
     }
 
@@ -1868,7 +1973,8 @@ internal static class Cli
         Console.WriteLine("  --run-script <file> [workdir]  Run a headless automation script (Core ScriptEngine)");
         Console.WriteLine("  --to-gcr <d64> <out.g64|out.nib>  Encode a D64 into a G64/NIB image (native GCR write-back)");
         Console.WriteLine("  --vmaxscan <image.g64> [--from N] [--to N] [--extract DIR]  Decode V-MAX 3/4 sectors");
-        Console.WriteLine("  --rawtrack <image.g64> <track> <outfile>  Dump one raw G64 track");
+        Console.WriteLine("  --rawtrack <image.g64|image.nib> <track> <outfile>  Dump one raw G64/NIB track");
+        Console.WriteLine("  --apple-scan <image.g64|image.nib> [--track N] [--all] [--extract DIR]  Scan Apple II 6-and-2 fields");
         Console.WriteLine("  --test-stitch <image.g64> <track>  Validate the raw-GCR stitcher against a known track");
         Console.WriteLine("  --raw2g64 <out.g64> <track:file> ...  Wrap captured raw track files into a G64 container");
         Console.WriteLine("  --gcrread <dev> <track> <outfile> [--nosync] [--whole]  Raw GCR chunk reader");

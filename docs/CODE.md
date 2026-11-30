@@ -59,6 +59,7 @@ where code lives and why.
 | `Gcr.cs` | 4-to-5 GCR encode/decode, track encoding, and sector decoding (`DecodeTrackSectors`). |
 | `Nbz.cs` | LZ77 decompressor for preservation-project `.nbz` images; `--convert` expands NBZ to MNIB NIB, then decodes to D64. |
 | `GapScan.cs` | Offline raw-GCR analysis: counts `$FF` sync runs, measures non-sync gaps, decodes sectors, and flags anomalies against expected sector counts. |
+| `AppleII.cs` | Conservative Apple II 5.25" 16-sector field scanner for raw G64/NIB tracks. Tests all byte rotations, validates 4-and-4 address and 6-and-2 data checksums, and only maps sectors when both pass. |
 | `RawG64.cs` | Wraps captured raw track byte arrays into a G64 container using a blank D64 base. |
 | `Disassembler.cs` | 6502/6510 disassembler: linear and control-flow tracing modes, PRG load-address aware, branch/JMP/JSR target labels, KERNAL symbol annotations, BIT-skip overlap handling, optional extra trace entry points. |
 
