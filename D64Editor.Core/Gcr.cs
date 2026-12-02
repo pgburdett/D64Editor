@@ -303,4 +303,43 @@ public static class Gcr
 
         return result;
     }
+
+    // ---- Random-access helpers (raw NIB sector patching) ----
+
+    /// <summary>Find the first GCR sync at/after a bit index; returns the first 0 bit after the run.</summary>
+    public static int FindSyncBit(byte[] data, int from) => FindSync(new BitReader(data), from);
+
+    /// <summary>Read count GCR-encoded bytes starting at a bit position.</summary>
+    public static byte[] ReadGcrBytes(byte[] data, ref int pos, int count)
+    {
+        var bits = new BitReader(data);
+        var nib = ReadNibbles(bits, ref pos, count * 2);
+        return nib.Length == count * 2 ? NibblesToBytes(nib) : Array.Empty<byte>();
+    }
+
+    /// <summary>Write bytes as GCR symbols starting at a bit position, leaving surrounding bits alone.</summary>
+    public static void WriteGcrBytes(byte[] data, int pos, byte[] values)
+    {
+        foreach (var value in values)
+        {
+            WriteSymbol(data, ref pos, EncodeNibble[value >> 4]);
+            WriteSymbol(data, ref pos, EncodeNibble[value & 0x0F]);
+        }
+    }
+
+    private static void WriteSymbol(byte[] data, ref int pos, int symbol)
+    {
+        for (var b = 4; b >= 0; b--)
+        {
+            var byteIndex = pos / 8;
+            if (byteIndex < data.Length)
+            {
+                var mask = 1 << (7 - (pos % 8));
+                if (((symbol >> b) & 1) != 0) data[byteIndex] |= (byte)mask;
+                else data[byteIndex] &= (byte)~mask;
+            }
+            pos++;
+        }
+    }
+
 }

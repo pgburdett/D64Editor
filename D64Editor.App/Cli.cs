@@ -95,6 +95,9 @@ internal static class Cli
             case "--to-gcr":
                 return ToGcr(args);
 
+            case "--patch-nib-from-d64":
+                return PatchNibFromD64(args);
+
             case "--vmaxscan":
                 return VmaxScanCli(args);
 
@@ -1107,6 +1110,39 @@ internal static class Cli
             Environment.ExitCode = result.ExitCode;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Script error: {ex.Message}"); Environment.ExitCode = 2; }
+        return true;
+    }
+
+
+    private static bool PatchNibFromD64(string[] args)
+    {
+        if (args.Length < 4)
+        {
+            Console.Error.WriteLine("Usage: D64Editor --patch-nib-from-d64 <in.nib> <out.nib> <patched.d64>");
+            Console.Error.WriteLine("  Copies a NIB verbatim except for sectors whose D64 bytes differ from <patched.d64>.");
+            return true;
+        }
+        var input = args[1];
+        var output = args[2];
+        var d64Path = args[3];
+        if (!File.Exists(input)) { Console.Error.WriteLine($"Input not found: {input}"); return true; }
+        if (!File.Exists(d64Path)) { Console.Error.WriteLine($"D64 not found: {d64Path}"); return true; }
+
+        var nib = NibImage.TryLoad(input);
+        if (nib is null) { Console.Error.WriteLine($"Not a NIB image: {input}"); return true; }
+
+        try
+        {
+            var d64 = File.ReadAllBytes(d64Path);
+            var (patched, errors) = nib.PatchFromD64(d64);
+            File.WriteAllBytes(output, nib.ToNibBytesPreservingRaw());
+            Console.WriteLine($"Patched {patched} sector(s) into {output} (raw NIB tracks preserved).");
+            foreach (var error in errors) Console.WriteLine($"  {error}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"NIB patch failed: {ex.Message}");
+        }
         return true;
     }
 
@@ -2176,7 +2212,7 @@ internal static class Cli
         Console.WriteLine("  --print-dirs <dir> <out.txt>  Recursively print detailed directory listings for all images");
         Console.WriteLine("  --geos-info <d64> <file>  Show GEOS/REL metadata and best-effort VLIR info (D64)");
         Console.WriteLine("  --run-script <file> [workdir]  Run a headless automation script (Core ScriptEngine)");
-        Console.WriteLine("  --to-gcr <d64> <out.g64|out.nib>  Encode a D64 into a G64/NIB image (native GCR write-back)");
+        Console.WriteLine("  --to-gcr <d64> <out.g64|out.nib>  Encode a D64 into a G64/NIB image (native GCR write-back)\n  --patch-nib-from-d64 <in.nib> <out.nib> <patched.d64>  Patch changed sectors into a raw NIB");
         Console.WriteLine("  --vmaxscan <image.g64> [--from N] [--to N] [--extract DIR]  Decode V-MAX 3/4 sectors");
         Console.WriteLine("  --rawtrack <image.g64|image.nib> <track> <outfile>  Dump one raw G64/NIB track");
         Console.WriteLine("  --apple-scan <image.g64|image.nib> [--track N] [--all] [--extract DIR]  Scan Apple II 6-and-2 fields");

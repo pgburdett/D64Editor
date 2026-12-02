@@ -213,4 +213,83 @@ public sealed class NibImage
         return result;
     }
 
+
+    /// <summary>Return the current NIB bytes, including any sector patches, without re-encoding tracks.</summary>
+    public byte[] ToNibBytesPreservingRaw() => (byte[])_data.Clone();
+
+    /// <summary>
+    ///     Patch raw GCR sector payloads whose D64 bytes differ from <paramref name="d64ImageBytes"/>.
+    ///     Sync runs, gaps, headers and all unchanged sectors are preserved bit-for-bit.
+    /// </summary>
+    public (int Patched, List<string> Errors) PatchFromD64(byte[] d64ImageBytes)
+    {
+        var (original, warnings, _) = ToD64Bytes();
+        var errors = new List<string>(warnings);
+        var patched = 0;
+
+        for (var track = 1; track <= MaxStoredTrack; track++)
+        {
+            var sectors = Gcr.SectorsPerTrack(track);
+            for (var sector = 0; sector < sectors; sector++)
+            {
+                var offset = Gcr.SectorOffset(track, sector);
+                if (offset < 0 || offset + 256 > original.Length ||
+                    offset + 256 > d64ImageBytes.Length) continue;
+
+                var same = true;
+                for (var i = 0; i < 256; i++)
+                    if (original[offset + i] != d64ImageBytes[offset + i]) { same = false; break; }
+                if (same) continue;
+
+                var payload = new byte[256];
+                Array.Copy(d64ImageBytes, offset, payload, 0, 256);
+                if (PatchSector(track, sector, payload)) patched++;
+                else errors.Add($"Track {track} sector {sector}: raw data block not found.");
+            }
+        }
+
+        return (patched, errors);
+    }
+
+    /// <summary>Rewrite one sector's payload + checksum in its raw GCR slot, preserving everything else.</summary>
+    private bool PatchSector(int track, int sector, byte[] payload)
+    {
+        var slot = TrackTable.FirstOrDefault(s => !s.IsHalfTrack && s.TrackNumber == track);
+        if (slot is null || slot.DataOffset < 0 || slot.DataOffset + TrackBlockSize > _data.Length) return false;
+
+        var raw = new byte[TrackBlockSize];
+        Array.Copy(_data, (int)slot.DataOffset, raw, 0, TrackBlockSize);
+
+        var pos = 0;
+        var guard = 0;
+        while (guard++ < 128)
+        {
+            var sync = Gcr.FindSyncBit(raw, pos);
+            if (sync < 0) return false;
+            pos = sync;
+
+            var header = Gcr.ReadGcrBytes(raw, ref pos, 8);
+            if (header.Length < 8) return false;
+            if (header[0] != 0x08) continue;
+            if (header[2] != sector || header[3] != track) continue;
+
+            var dataSync = Gcr.FindSyncBit(raw, pos);
+            if (dataSync < 0) return false;
+            pos = dataSync;
+
+            var marker = Gcr.ReadGcrBytes(raw, ref pos, 1);
+            if (marker.Length < 1 || marker[0] != 0x07) return false;
+
+            byte checksum = 0;
+            var block = new byte[257];
+            for (var i = 0; i < 256; i++) { block[i] = payload[i]; checksum ^= payload[i]; }
+            block[256] = checksum;
+
+            Gcr.WriteGcrBytes(raw, pos, block);
+            Array.Copy(raw, 0, _data, (int)slot.DataOffset, TrackBlockSize);
+            return true;
+        }
+        return false;
+    }
+
 }
