@@ -1,6 +1,6 @@
 # `printdirs` research runner
 
-Small standalone .NET 10 console program that writes a LOAD`"$"`-style directory listing for every
+Small standalone .NET 11 console program that writes a LOAD`"$"`-style directory listing for every
 supported disk image in a folder tree, including disk images found inside archives. It uses
 `D64Editor.Core` directly and is **not** part of `D64Editor.sln`, the application build, or the
 product CLI. It is saved here only so the workflow can be promoted into the product later.

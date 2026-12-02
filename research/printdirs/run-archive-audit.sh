@@ -20,6 +20,6 @@ done
 dotnet build "$repo/research/printdirs/archive-audit/ArchiveAudit.csproj" -c Release
 
 export TMPDIR="$cache_dir/audit-tmp"
-dotnet "$repo/research/printdirs/archive-audit/bin/Release/net10.0/archive-audit.dll" \
+dotnet "$repo/research/printdirs/archive-audit/bin/Release/net11.0/archive-audit.dll" \
   "$source_dir" "$report" --failed-dir "$failed_dir"
 python3 "$repo/research/printdirs/load_archive_audit.py" "$report" "$source_dir"

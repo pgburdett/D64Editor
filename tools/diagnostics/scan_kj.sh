@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 SRC="/run/media/pat/store/bk/_emu/_COMMODORE/8bitfiles.net/8bitfiles.net/archives/c64-preservation-project/copiers"
-APP="/home/pat/source/repos/D64Editor/D64Editor.App/bin/Debug/net10.0/D64Editor.App.dll"
+APP="/home/pat/source/repos/D64Editor/D64Editor.App/bin/Debug/net11.0/D64Editor.App.dll"
 OUT=/tmp/opencode/kj-all
 mkdir -p "$OUT"
 for f in "$SRC"/kracker*jax*.nbz; do

@@ -3,8 +3,8 @@
 ## Project overview
 - C#/.NET port of "D64 Editor" (1541 `.d64` disk editor) with Avalonia UI.
 - Solution: `D64Editor.sln` with two projects:
-  - `D64Editor.Core/` — disk/image engine and format logic (library, `net10.0`, `LangVersion 12`, nullable enabled).
-  - `D64Editor.App/` — Avalonia desktop UI (Exe, `net10.0`, `LangVersion 12`, nullable enabled, `Avalonia 11.3.4`). Entry point: `D64Editor.App/Program.cs`.
+  - `D64Editor.Core/` — disk/image engine and format logic (library, `net11.0`, `LangVersion 12`, nullable enabled).
+  - `D64Editor.App/` — Avalonia desktop UI (Exe, `net11.0`, `LangVersion 12`, nullable enabled, `Avalonia 11.3.4`). Entry point: `D64Editor.App/Program.cs`.
 - `D64Editor.App` references `D64Editor.Core`. Keep format/disk behavior changes in `Core` and UI changes in `App` unless there is a clear reason.
 
 ## Commands
@@ -14,8 +14,8 @@
 - Test: `dotnet test` / `dotnet test --no-build --verbosity normal` (`D64Editor.Core.Tests/` — xUnit tests for the nibread verbose-output parser; add tests there for new Core logic)
 
 ## CI / environment notes
-- `.github/workflows/dotnet.yml` runs on `ubuntu-latest` (push/PR to `master`) with .NET SDK `10.0.x`: `dotnet restore`, `dotnet build --no-restore`, `dotnet test --no-build --verbosity normal`.
-- Projects target `net10.0` (`LangVersion 12`, nullable enabled), no `global.json`.
+- `.github/workflows/dotnet.yml` runs on `ubuntu-latest` (push/PR to `master`) with .NET SDK `11.0.x`: `dotnet restore`, `dotnet build --no-restore`, `dotnet test --no-build --verbosity normal`.
+- Projects target `net11.0` (`LangVersion 12`, nullable enabled), no `global.json`.
 - README documents local build with `dotnet-sdk` installed (`sudo pacman -S dotnet-sdk` example) and running `D64Editor.App`.
 
 ## Repo-specific guidance

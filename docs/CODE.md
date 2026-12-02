@@ -8,10 +8,10 @@ where code lives and why.
 ## Structure and invariants
 
 - `D64Editor.sln` contains exactly two projects:
-  - `D64Editor.Core` — library, `net10.0`, `LangVersion 12`, nullable enabled. All disk/image
+  - `D64Editor.Core` — library, `net11.0`, `LangVersion 12`, nullable enabled. All disk/image
     behavior, allocation logic, file-format parsing, CP/M logic, and hardware protocol wrappers
     live here.
-  - `D64Editor.App` — Avalonia desktop UI, `net10.0`, `LangVersion 12`, nullable enabled,
+  - `D64Editor.App` — Avalonia desktop UI, `net11.0`, `LangVersion 12`, nullable enabled,
     `Avalonia 11.3.4`. Entry point: `D64Editor.App/Program.cs`.
 - `D64Editor.App` references `D64Editor.Core`; Core never references App.
 - CLI dispatch lives in `D64Editor.App/Cli.cs`; script automation lives in

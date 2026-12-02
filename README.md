@@ -7,7 +7,7 @@ CLI and scripting automation, C128 CP/M support, OpenCBM hardware integration, a
 copy-protection and raw-GCR research.
 
 - **License:** GPL v2.
-- **Stack:** C# 12 (`LangVersion 12`), `net10.0`, nullable reference types enabled, Avalonia
+- **Stack:** C# 12 (`LangVersion 12`), `net11.0`, nullable reference types enabled, Avalonia
   11.3.4.
 - **Solution:** `D64Editor.sln` with `D64Editor.Core` (library) and `D64Editor.App` (Avalonia
   desktop app + CLI). Core never depends on App.
@@ -61,9 +61,9 @@ This keeps format behavior testable through CLI/scripting without involving Aval
 
 Prerequisites:
 
-- .NET SDK 10.0.x or newer. On Arch: `sudo pacman -S dotnet-sdk`; on Ubuntu:
-  `sudo apt install dotnet-sdk-10.0`.
-- No `global.json`; the projects target `net10.0` with C# 12 and nullable enabled.
+- .NET SDK 11.0.x or newer. On Arch: `sudo pacman -S dotnet-sdk`; on Ubuntu:
+  `sudo apt install dotnet-sdk-11.0`.
+- No `global.json`; the projects target `net11.0` with C# 12 and nullable enabled.
 
 Commands:
 
@@ -77,7 +77,7 @@ dotnet test --no-build --verbosity normal
 ```
 
 The solution currently has **no automated test projects**; CI runs `dotnet test` for completeness.
-CI (`.github/workflows/dotnet.yml`) runs on `ubuntu-latest`, push/PR to `master`, SDK `10.0.x`:
+CI (`.github/workflows/dotnet.yml`) runs on `ubuntu-latest`, push/PR to `master`, SDK `11.0.x`:
 restore → build --no-restore → test --no-build.
 
 Local artifacts to avoid treating as source: `bin/`, `obj/`, `.idea/`,
